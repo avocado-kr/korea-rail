@@ -454,16 +454,26 @@ function rebuildTrains() {
   drawTrains();
 }
 
+// 열차가 역에 도착할 때마다 받는 돈
+const ARRIVAL_REWARD = 10000;
+function trainArrived(p) {
+  state.money += ARRIVAL_REWARD; state.earned += ARRIVAL_REWARD;
+  fx(p.x, p.y, `+${fmt(ARRIVAL_REWARD)}`, '#e0a800');
+  renderHud();
+}
+
 function stepTrain(t, r, dt) {
   if (t.wait > 0) { t.wait -= dt; return; }
   const hop = r.hops[t.hop];
   t.s += t.dir * TRAIN_SPEED * dt;
   if (t.dir > 0 && t.s >= hop.len) {
+    trainArrived(hop.pts[hop.pts.length - 1]);
     t.wait = DWELL;
     if (t.hop + 1 < r.hops.length) { t.hop++; t.s = 0; }
     else if (r.loop) { t.hop = 0; t.s = 0; }
     else { t.s = hop.len; t.dir = -1; }          // 종점 도착 → 반대로
   } else if (t.dir < 0 && t.s <= 0) {
+    trainArrived(hop.pts[0]);
     t.wait = DWELL;
     if (t.hop > 0) { t.hop--; t.s = r.hops[t.hop].len; }
     else { t.s = 0; t.dir = 1; }                  // 시점 도착 → 반대로
