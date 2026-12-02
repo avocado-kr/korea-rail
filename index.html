@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>나만의 지하철 노선도 만들기</title>
+<style>
+  :root { --font: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font-family: var(--font); color: #222; }
+  body { display: flex; overflow: hidden; background: #f4f5f7; }
+
+  /* ---------- 사이드바 ---------- */
+  #side { width: 310px; flex-shrink: 0; background: #fff; border-right: 1px solid #e2e4e8;
+          display: flex; flex-direction: column; height: 100%; }
+  #side header { padding: 16px 16px 10px; }
+  #side h1 { font-size: 18px; margin: 0 0 10px; }
+  #title { width: 100%; padding: 8px 10px; border: 1px solid #d6d9de; border-radius: 8px; font: inherit; font-size: 14px; }
+  #lineBar { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 2;
+             background: #fff; border: 1px solid #d6d9de; border-radius: 14px; padding: 6px;
+             box-shadow: 0 4px 14px rgba(0,0,0,.12); }
+  #tabs { display: flex; gap: 6px; }
+  .tab { height: 42px; padding: 0 18px; border-radius: 10px; border: 2px solid var(--c); background: #fff;
+         color: var(--c); font: inherit; font-weight: 800; font-size: 15px; cursor: pointer; white-space: nowrap; }
+  .tab.on { background: var(--c); color: #fff; }
+  .tab.locked { border-style: dashed; border-color: #bbb; color: #aaa; cursor: not-allowed; background: #f6f6f6; }
+  .hud { background: #1f2329; color: #fff; border-radius: 10px; padding: 8px 14px; font-size: 14px;
+         display: flex; gap: 14px; align-items: center; box-shadow: 0 2px 6px rgba(0,0,0,.15); }
+  .hud .money { font-size: 17px; font-weight: 800; color: #ffd54a; }
+  .hud .cost.no { color: #ff8a80; }
+  .hud .inc { color: #8ee6a8; }
+  .fx { font-family: var(--font); font-weight: 800; font-size: 15px; paint-order: stroke; stroke: #fff; stroke-width: 4;
+        animation: fxUp 1.2s ease-out forwards; }
+  @keyframes fxUp { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-36px); } }
+  #toast.good { background: #1a9d4b; }
+  #lineInfo { padding: 0 16px 8px; font-size: 13px; color: #555; }
+  #lineInfo .name { font-weight: 800; font-size: 15px; }
+  .bar { height: 6px; background: #eceef1; border-radius: 3px; margin-top: 6px; overflow: hidden; }
+  .bar > div { height: 100%; border-radius: 3px; }
+  .opts { padding: 0 16px 8px; font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
+  #search { width: 100%; padding: 7px 10px; border: 1px solid #d6d9de; border-radius: 8px; font: inherit; font-size: 13px; }
+  #stationList { list-style: none; margin: 0; padding: 0 8px 16px; overflow-y: auto; flex: 1; }
+  #stationList li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px;
+                    cursor: pointer; font-size: 14px; }
+  #stationList li:hover { background: #f1f3f6; }
+  #stationList li.pending { background: #fff4d6; outline: 2px solid #f5b400; }
+  #stationList li.placed .nm { color: #999; }
+  #stationList .num { width: 22px; height: 22px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 700;
+                      display: grid; place-items: center; flex-shrink: 0; }
+  #stationList .nm { flex: 1; }
+  #stationList .dot { width: 14px; height: 14px; border-radius: 50%; color: #fff; font-size: 9px; font-weight: 800;
+                      display: inline-grid; place-items: center; margin-left: 2px; }
+  #stationList .chk { color: #1a9d4b; font-weight: 800; width: 14px; }
+  #stationList .sep { cursor: default; font-size: 11px; color: #888; padding: 10px 8px 2px; }
+  #stationList .sep:hover { background: none; }
+
+  /* ---------- 지도 영역 ---------- */
+  main { flex: 1; position: relative; height: 100%; }
+  #toolbar { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; flex-wrap: wrap; gap: 6px;
+             align-items: center; z-index: 2; pointer-events: none; }
+  #toolbar > * { pointer-events: auto; }
+  .btn, select { background: #fff; border: 1px solid #d6d9de; border-radius: 8px; padding: 7px 11px; font: inherit;
+                 font-size: 13px; cursor: pointer; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  .btn:hover { background: #f1f3f6; }
+  .btn.danger { color: #c62828; }
+  .chip { background: #fff; border: 1px solid #d6d9de; border-radius: 8px; padding: 6px 10px; font-size: 13px;
+          display: flex; align-items: center; gap: 4px; }
+  .spacer { flex: 1; }
+  #map { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; cursor: grab; }
+  #map.placing { cursor: crosshair; }
+  #map.panning { cursor: grabbing; }
+  #map .hit { cursor: pointer; }
+  #map .st { cursor: move; }
+
+  #hint { position: absolute; left: 50%; bottom: 80px; transform: translateX(-50%); background: rgba(30,32,36,.88);
+          color: #fff; padding: 9px 16px; border-radius: 20px; font-size: 13px; white-space: nowrap; z-index: 2;
+          pointer-events: none; }
+  #hint b { color: #ffd54a; }
+  #toast { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); background: #c62828; color: #fff;
+           padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; z-index: 3;
+           pointer-events: none; }
+  #toast.show { opacity: 1; }
+
+  #selPanel { position: absolute; right: 14px; bottom: 124px; background: #fff; border: 1px solid #d6d9de;
+              border-radius: 12px; padding: 12px 14px; width: 220px; box-shadow: 0 4px 14px rgba(0,0,0,.1);
+              z-index: 2; display: none; font-size: 13px; }
+  #selPanel.show { display: block; }
+  #selPanel .nm { font-size: 16px; font-weight: 800; margin-bottom: 6px; }
+  #selPanel .badges { display: flex; gap: 4px; margin-bottom: 10px; flex-wrap: wrap; }
+  #selPanel .badge { color: #fff; border-radius: 10px; padding: 2px 8px; font-size: 12px; font-weight: 700; }
+  .dirs { display: grid; grid-template-columns: repeat(3, 34px); gap: 4px; margin: 6px 0 10px; }
+  .dirs button { height: 30px; border: 1px solid #d6d9de; background: #fff; border-radius: 6px; cursor: pointer; font-size: 14px; }
+  .dirs button.on { background: #222; color: #fff; border-color: #222; }
+  .dirs .mid { visibility: hidden; }
+
+  /* ---------- 크리스마스 분위기 ---------- */
+  /* 크리스마스 그림(bg.png)을 타일처럼 반복. 위에 반투명 흰색을 덮어 노선이 잘 보이게 함 */
+  main { background: linear-gradient(rgba(255,255,255,.45), rgba(255,255,255,.45)),
+                     url("bg.png") 0 0 / 235px auto repeat #fdf6f0; }
+  /* 위쪽 꼬마전구 줄 */
+  #lights { position: absolute; top: 0; left: 0; right: 0; height: 22px; z-index: 1; pointer-events: none;
+            background: radial-gradient(circle at 10px 12px, var(--l1) 4px, transparent 5px) 0 0 / 80px 22px,
+                        radial-gradient(circle at 30px 15px, var(--l2) 4px, transparent 5px) 0 0 / 80px 22px,
+                        radial-gradient(circle at 50px 12px, var(--l3) 4px, transparent 5px) 0 0 / 80px 22px,
+                        radial-gradient(circle at 70px 15px, var(--l4) 4px, transparent 5px) 0 0 / 80px 22px;
+            --l1: #e53935; --l2: #fbc02d; --l3: #43a047; --l4: #1e88e5; animation: blink 1.6s steps(1) infinite; opacity: .85; }
+  @keyframes blink { 50% { --l1: #fbc02d; --l2: #43a047; --l3: #1e88e5; --l4: #e53935; } }
+  @property --l1 { syntax: '<color>'; inherits: false; initial-value: #e53935; }
+  @property --l2 { syntax: '<color>'; inherits: false; initial-value: #fbc02d; }
+  @property --l3 { syntax: '<color>'; inherits: false; initial-value: #43a047; }
+  @property --l4 { syntax: '<color>'; inherits: false; initial-value: #1e88e5; }
+  /* 내리는 눈 */
+  #snow { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
+  #snow i { position: absolute; top: -12px; border-radius: 50%; background: #fff;
+            box-shadow: 0 0 3px rgba(120,150,190,.6); animation: fall linear infinite; }
+  @keyframes fall { to { transform: translate(var(--drift), calc(100dvh + 24px)); } }
+  @media (prefers-reduced-motion: reduce) { #lights { animation: none; } #snow { display: none; } }
+
+  #tools { display: contents; }
+  .mOnly { display: none !important; }
+  * { -webkit-tap-highlight-color: transparent; }
+  body { height: 100dvh; }
+
+  /* ---------- 모바일 ---------- */
+  @media (max-width: 760px) {
+    .mOnly { display: inline-flex !important; }
+    #side { position: fixed; left: 0; right: 0; bottom: 0; width: auto; height: 62dvh; z-index: 20;
+            border-right: none; border-radius: 16px 16px 0 0; box-shadow: 0 -6px 24px rgba(0,0,0,.2);
+            transform: translateY(105%); transition: transform .25s ease; padding-bottom: env(safe-area-inset-bottom); }
+    #side.open { transform: translateY(0); }
+    #side header { display: flex; align-items: center; gap: 8px; padding: 12px 12px 8px; }
+    #side h1 { display: none; }
+    #closeSide { flex-shrink: 0; }
+    #stationList li { padding: 10px 8px; font-size: 15px; }
+    #search, #title { font-size: 16px; }   /* iOS 확대 방지 */
+    #backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.25); z-index: 19; display: none; }
+    #backdrop.show { display: block; }
+
+    #toolbar { top: calc(8px + env(safe-area-inset-top)); left: 8px; right: 8px; gap: 5px; }
+    .hud { width: 100%; justify-content: space-between; gap: 8px; padding: 7px 12px; font-size: 12px; }
+    .hud .money { font-size: 16px; }
+    #tools { display: flex; gap: 5px; width: 100%; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+    #tools::-webkit-scrollbar { display: none; }
+    #tools > * { flex-shrink: 0; white-space: nowrap; }
+    #tools .spacer { display: none; }
+    .btn, .chip, select { font-size: 13px; padding: 8px 10px; }
+
+    #lineBar { left: 8px; right: 8px; transform: none; bottom: calc(8px + env(safe-area-inset-bottom)); padding: 5px; }
+    #tabs { overflow-x: auto; scrollbar-width: none; }
+    #tabs::-webkit-scrollbar { display: none; }
+    .tab { height: 40px; padding: 0 12px; font-size: 14px; flex-shrink: 0; }
+
+    #hint { bottom: calc(66px + env(safe-area-inset-bottom)); white-space: normal; width: max-content;
+            max-width: calc(100vw - 24px); text-align: center; font-size: 12.5px; line-height: 1.45; }
+    #hint.tap { pointer-events: auto; }
+    #toast { top: auto; bottom: calc(120px + env(safe-area-inset-bottom)); max-width: calc(100vw - 24px); text-align: center; }
+    #selPanel { right: 8px; bottom: auto; top: calc(108px + env(safe-area-inset-top)); width: 170px; padding: 10px 12px; }
+    .dirs { grid-template-columns: repeat(3, 1fr); }
+    .dirs button { height: 36px; }
+  }
+</style>
+</head>
+<body>
+
+<aside id="side">
+  <header>
+    <h1>🎄 나만의 지하철 노선도</h1>
+    <input id="title" value="나의 지하철 노선도" placeholder="노선도 제목">
+    <button class="btn mOnly" id="closeSide">✕ 닫기</button>
+  </header>
+  <div id="lineInfo"></div>
+  <div class="opts">
+    <label><input type="checkbox" id="autoNext" checked> 배치 후 다음 역 자동 선택</label>
+    <input id="search" placeholder="역 이름 검색">
+  </div>
+  <ul id="stationList"></ul>
+</aside>
+
+<main>
+  <div id="toolbar">
+    <span class="hud" id="hud"></span>
+    <div id="tools">
+    <button class="btn mOnly" id="listBtn">📋 역 목록</button>
+    <button class="btn" id="musicBtn">🎵 음악 켜짐</button>
+    <span class="spacer"></span>
+    </div>
+  </div>
+
+  <svg id="map" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+        <circle cx="0" cy="0" r="1.1" fill="#b9cbe0"/>
+      </pattern>
+    </defs>
+    <g id="world">
+      <rect x="-50000" y="-50000" width="100000" height="100000" fill="url(#grid)"/>
+      <g id="edgesG"></g>
+      <g id="ghostG" pointer-events="none"></g>
+      <g id="stationsG"></g>
+      <g id="trainsG" pointer-events="none"></g>
+      <g id="fxG" pointer-events="none"></g>
+    </g>
+  </svg>
+
+  <div id="lights"></div>
+  <div id="snow"></div>
+
+  <div id="lineBar"><div id="tabs"></div></div>
+  <div id="toast"></div>
+  <div id="hint"></div>
+  <div id="selPanel"></div>
+</main>
+<div id="backdrop"></div>
+<!-- 배경음악용 유튜브 플레이어 (화면 밖에 숨김) -->
+<div style="position:fixed;left:-10000px;top:0;width:200px;height:113px;pointer-events:none"><div id="yt"></div></div>
+
+<script>
+// ================= 노선 데이터 =================
+const LINES = [
+  { id: 1, name: '1호선', color: '#0052A4', segments: [
+    ['연천','전곡','청산','소요산','동두천','보산','동두천중앙','지행','덕정','덕계','양주','녹양','가능','의정부','회룡','망월사','도봉산','도봉','방학','창동','녹천','월계','광운대','석계','신이문','외대앞','회기','청량리','제기동','신설동','동묘앞','동대문','종로5가','종로3가','종각','시청','서울역','남영','용산','노량진','대방','신길','영등포','신도림','구로','구일','개봉','오류동','온수','역곡','소사','부천','중동','송내','부개','부평','백운','동암','간석','주안','도화','제물포','도원','동인천','인천'],
+    ['구로','가산디지털단지','독산','금천구청','석수','관악','안양','명학','금정','군포','당정','의왕','성균관대','화서','수원','세류','병점','세마','오산대','오산','진위','송탄','서정리','평택지제','평택','성환','직산','두정','천안','봉명','쌍용','아산','배방','온양온천','신창'],
+    ['금천구청','광명'],
+    ['병점','서동탄'],
+  ]},
+  { id: 2, name: '2호선', color: '#00A84D', loop: true, segments: [
+    ['시청','을지로입구','을지로3가','을지로4가','동대문역사문화공원','신당','상왕십리','왕십리','한양대','뚝섬','성수','건대입구','구의','강변','잠실나루','잠실','잠실새내','종합운동장','삼성','선릉','역삼','강남','교대','서초','방배','사당','낙성대','서울대입구','봉천','신림','신대방','구로디지털단지','대림','신도림','문래','영등포구청','당산','합정','홍대입구','신촌','이대','아현','충정로'],
+    ['성수','용답','신답','용두','신설동'],
+    ['신도림','도림천','양천구청','신정네거리','까치산'],
+  ]},
+  { id: 3, name: '3호선', color: '#EF7C1C', segments: [
+    ['대화','주엽','정발산','마두','백석','대곡','화정','원당','원흥','삼송','지축','구파발','연신내','불광','녹번','홍제','무악재','독립문','경복궁','안국','종로3가','을지로3가','충무로','동대입구','약수','금호','옥수','압구정','신사','잠원','고속터미널','교대','남부터미널','양재','매봉','도곡','대치','학여울','대청','일원','수서','가락시장','경찰병원','오금'],
+  ]},
+  { id: 4, name: '4호선', color: '#00A5DE', segments: [
+    ['진접','오남','별내별가람','당고개','상계','노원','창동','쌍문','수유','미아','미아사거리','길음','성신여대입구','한성대입구','혜화','동대문','동대문역사문화공원','충무로','명동','회현','서울역','숙대입구','삼각지','신용산','이촌','동작','총신대입구(이수)','사당','남태령','선바위','경마공원','대공원','과천','정부과천청사','인덕원','평촌','범계','금정','산본','수리산','대야미','반월','상록수','한대앞','중앙','고잔','초지','안산','신길온천','정왕','오이도'],
+  ]},
+  { id: 5, name: '5호선', color: '#996CAC', segments: [
+    ['방화','개화산','김포공항','송정','마곡','발산','우장산','화곡','까치산','신정','목동','오목교','양평','영등포구청','영등포시장','신길','여의도','여의나루','마포','공덕','애오개','충정로','서대문','광화문','종로3가','을지로4가','동대문역사문화공원','청구','신금호','행당','왕십리','마장','답십리','장한평','군자','아차산','광나루','천호','강동','길동','굽은다리','명일','고덕','상일동','강일','미사','하남풍산','하남시청','하남검단산'],
+    ['강동','둔촌동','올림픽공원','방이','오금','개롱','거여','마천'],
+  ]},
+];
+const SEG_LABELS = {
+  1: ['경원·경인선 (연천 ↔ 인천)', '경부·장항선 (구로 ↔ 신창)', '광명 셔틀', '서동탄 지선'],
+  2: ['본선 (순환)', '성수지선', '신정지선'],
+  5: ['본선 (방화 ↔ 하남검단산)', '마천지선'],
+};
+const LINE_BY_ID = Object.fromEntries(LINES.map(l => [l.id, l]));
+for (const L of LINES) L.order = [...new Set(L.segments.flat())];
+const STATION_LINES = {};
+for (const L of LINES) for (const n of L.order) (STATION_LINES[n] ||= []).push(L.id);
+
+// ================= 설정 =================
+const GRID = 20, LINE_W = 5.5, LINE_GAP = 6, CORNER = 16;
+const FONT = `Pretendard, 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif`;
+// 라벨 방향: 오른쪽부터 시계방향
+const DIRS = [[1,0],[0.71,0.71],[0,1],[-0.71,0.71],[-1,0],[-0.71,-0.71],[0,-1],[0.71,-0.71]];
+const STORE_KEY = 'my-subway-map-v2';
+
+// ================= 경제 =================
+const START_MONEY = 100000;     // 시작 자금
+const BASE_COST = 100000;       // 두 번째 역 개장비 (첫 역은 무료)
+const COST_STEP = 50000;        // 역 하나 열 때마다 오르는 금액
+const INCOME_PER_STATION = 2000; // 역 하나당 초당 수입 (환승역은 2배)
+const OFFLINE_CAP_SEC = 2 * 3600;
+const price = (opened = state.opened) => opened <= 0 ? 0 : BASE_COST + COST_STEP * (opened - 1);
+const fmt = n => Math.floor(n).toLocaleString('ko-KR') + '원';
+function incomePerSec() {
+  let s = 0;
+  for (const n in state.stations) {
+    const c = STATION_LINES[n].filter(id => id <= state.unlocked).length;
+    s += INCOME_PER_STATION * (c > 1 ? 2 : 1);
+  }
+  return s;
+}
+const newGame = () => ({ title: '나의 지하철 노선도', stations: {}, flips: {}, routing: 'oct',
+  money: START_MONEY, opened: 0, earned: 0, unlocked: 1, lastTime: Date.now() });
+
+// ================= 상태 =================
+let state = newGame();
+let currentLine = 1, pending = null, selected = null, mouseWorld = null;
+let view = { x: 0, y: 0, k: 1 };
+
+const $ = id => document.getElementById(id);
+const svg = $('map'), world = $('world'), edgesG = $('edgesG'), stationsG = $('stationsG'), ghostG = $('ghostG'), trainsG = $('trainsG');
+
+// ================= 저장/기록 =================
+function save() { state.lastTime = Date.now(); try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {} }
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE_KEY));
+    if (s && s.stations) state = Object.assign(newGame(), s);
+  } catch (e) {}
+  // 자리 비운 동안의 수입 (최대 2시간)
+  const away = Math.min(OFFLINE_CAP_SEC, Math.max(0, (Date.now() - (state.lastTime || Date.now())) / 1000));
+  const gain = Math.floor(away * incomePerSec());
+  if (gain > 0) {
+    state.money += gain; state.earned += gain;
+    setTimeout(() => toast(`자리를 비운 동안 ${fmt(gain)}을 벌었어요!`, true), 300);
+  }
+}
+
+// ================= 기하 =================
+const snapV = v => Math.round(v / GRID) * GRID;   // 항상 격자에 맞춤
+const dist = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
+const edgeKey = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
+
+function route(p, q, flip) {
+  if (state.routing === 'straight') return [p, q];
+  const dx = q.x - p.x, dy = q.y - p.y, adx = Math.abs(dx), ady = Math.abs(dy);
+  if (adx < 0.5 || ady < 0.5 || Math.abs(adx - ady) < 0.5) return [p, q];
+  const d = Math.min(adx, ady), sx = Math.sign(dx), sy = Math.sign(dy);
+  let mid;
+  if (!flip) mid = adx > ady ? { x: q.x - sx * d, y: p.y } : { x: p.x, y: q.y - sy * d };
+  else mid = { x: p.x + sx * d, y: p.y + sy * d };
+  return [p, mid, q];
+}
+
+function offsetPoly(pts, off) {
+  if (!off) return pts;
+  const ns = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const dx = pts[i + 1].x - pts[i].x, dy = pts[i + 1].y - pts[i].y, l = Math.hypot(dx, dy) || 1;
+    ns.push({ x: -dy / l, y: dx / l });
+  }
+  return pts.map((p, i) => {
+    if (i === 0) return { x: p.x + ns[0].x * off, y: p.y + ns[0].y * off };
+    if (i === pts.length - 1) { const n = ns[ns.length - 1]; return { x: p.x + n.x * off, y: p.y + n.y * off }; }
+    const a = ns[i - 1], b = ns[i];
+    let mx = a.x + b.x, my = a.y + b.y; const ml = Math.hypot(mx, my) || 1; mx /= ml; my /= ml;
+    const s = off / Math.max(0.3, mx * a.x + my * a.y);
+    return { x: p.x + mx * s, y: p.y + my * s };
+  });
+}
+
+function pathD(pts) {
+  const f = v => +v.toFixed(1);
+  let d = `M${f(pts[0].x)},${f(pts[0].y)}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1], p1 = pts[i], p2 = pts[i + 1];
+    const l1 = dist(p0, p1), l2 = dist(p1, p2);
+    if (l1 < 0.01 || l2 < 0.01) continue;
+    const r = Math.min(CORNER, l1 / 2, l2 / 2);
+    const a = { x: p1.x + (p0.x - p1.x) / l1 * r, y: p1.y + (p0.y - p1.y) / l1 * r };
+    const b = { x: p1.x + (p2.x - p1.x) / l2 * r, y: p1.y + (p2.y - p1.y) / l2 * r };
+    d += ` L${f(a.x)},${f(a.y)} Q${f(p1.x)},${f(p1.y)} ${f(b.x)},${f(b.y)}`;
+  }
+  const L = pts[pts.length - 1];
+  return d + ` L${f(L.x)},${f(L.y)}`;
+}
+
+// ================= 선 계산 =================
+function computeBundles() {
+  const st = state.stations, bundles = new Map();
+  const add = (a, b, lid) => {
+    const k = edgeKey(a, b);
+    if (!bundles.has(k)) bundles.set(k, { key: k, a: a < b ? a : b, b: a < b ? b : a, lines: [] });
+    const g = bundles.get(k);
+    if (!g.lines.includes(lid)) g.lines.push(lid);
+  };
+  for (const L of LINES) {
+    L.segments.forEach((seg, si) => {
+      const placed = seg.filter(n => st[n]);
+      for (let i = 0; i < placed.length - 1; i++) add(placed[i], placed[i + 1], L.id);
+      if (L.loop && si === 0 && placed.length > 2) add(placed[placed.length - 1], placed[0], L.id);
+    });
+  }
+  for (const g of bundles.values()) g.lines.sort((x, y) => x - y);
+  return [...bundles.values()];
+}
+
+// ================= 열차 =================
+const TRAIN_SPEED = 90;   // 초당 이동 거리
+const DWELL = 0.8;        // 역 정차 시간(초)
+const STATIONS_PER_TRAIN = 8;
+let routes = [], trainMap = {}, trainEls = [];
+
+function makeHop(a, b, lid, bmap) {
+  const st = state.stations, k = edgeKey(a, b), g = bmap.get(k);
+  const lo = a < b ? a : b, hi = a < b ? b : a;
+  const n = g.lines.length, i = g.lines.indexOf(lid);
+  let pts = offsetPoly(route(st[lo], st[hi], state.flips[k]), (i - (n - 1) / 2) * LINE_GAP);
+  if (a !== lo) pts = pts.slice().reverse();
+  const lens = []; let len = 0;
+  for (let j = 0; j < pts.length - 1; j++) { const l = dist(pts[j], pts[j + 1]); lens.push(l); len += l; }
+  return { pts, lens, len: Math.max(len, 0.001) };
+}
+
+function pointOnHop(hop, s) {
+  let rest = Math.max(0, Math.min(s, hop.len));
+  for (let j = 0; j < hop.lens.length; j++) {
+    const a = hop.pts[j], b = hop.pts[j + 1];
+    if (rest <= hop.lens[j] || j === hop.lens.length - 1) {
+      const f = hop.lens[j] ? rest / hop.lens[j] : 0;
+      return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, ang: Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI };
+    }
+    rest -= hop.lens[j];
+  }
+  return { x: hop.pts[0].x, y: hop.pts[0].y, ang: 0 };
+}
+
+function rebuildTrains() {
+  const bmap = new Map(computeBundles().map(g => [g.key, g]));
+  routes = [];
+  for (const L of LINES) {
+    if (L.id > state.unlocked) continue;   // 아직 안 열린 노선: 선만 그리고 열차는 운행 안 함
+    L.segments.forEach((seg, si) => {
+      const placed = seg.filter(n => state.stations[n]);
+      if (placed.length < 2) return;
+      const loop = !!(L.loop && si === 0 && placed.length > 2);
+      const hops = [];
+      for (let i = 0; i < placed.length - 1; i++) hops.push(makeHop(placed[i], placed[i + 1], L.id, bmap));
+      if (loop) hops.push(makeHop(placed[placed.length - 1], placed[0], L.id, bmap));
+      routes.push({ id: `${L.id}-${si}`, color: L.color, loop, hops, count: placed.length });
+    });
+  }
+  const newMap = {};
+  for (const r of routes) {
+    const trains = trainMap[r.id] || [];
+    // 노선이 늘거나 줄어도 달리던 열차는 그대로, 범위만 맞춤
+    for (const t of trains) {
+      if (t.hop >= r.hops.length) { t.hop = r.hops.length - 1; t.s = r.hops[t.hop].len; }
+      t.s = Math.min(t.s, r.hops[t.hop].len);
+    }
+    const want = 1 + Math.floor((r.count - 1) / STATIONS_PER_TRAIN);
+    while (trains.length < want) {
+      const k = trains.length;
+      trains.push({ hop: Math.floor(r.hops.length * k / want), s: 0, dir: (r.loop || k % 2 === 0) ? 1 : -1, wait: DWELL });
+    }
+    trains.length = want;
+    newMap[r.id] = trains;
+  }
+  trainMap = newMap;
+
+  let h = ''; trainEls = [];
+  for (const r of routes) for (const t of trainMap[r.id]) {
+    // 큰 열차: 그림자 + 차체 + 창문 + 앞유리 + 노선 번호
+    const lid = r.id.split('-')[0];
+    h += `<g>` +
+      `<rect x="-23" y="-8" width="48" height="22" rx="8" fill="#000" opacity=".2"/>` +
+      `<rect x="-24" y="-11" width="48" height="22" rx="8" fill="${r.color}" stroke="#fff" stroke-width="2.5"/>` +
+      `<rect x="-19" y="-7" width="7" height="6" rx="1.5" fill="#fff" opacity=".9"/>` +
+      `<rect x="-9" y="-7" width="7" height="6" rx="1.5" fill="#fff" opacity=".9"/>` +
+      `<rect x="12" y="-7" width="8" height="14" rx="3" fill="#e3f4ff" stroke="#fff" stroke-width="1"/>` +
+      `<rect x="-20" y="3" width="28" height="2.5" rx="1" fill="#fff" opacity=".6"/>` +
+      `<circle cx="4" cy="-2" r="6" fill="#fff"/>` +
+      `<text x="4" y="-2" text-anchor="middle" dominant-baseline="central" font-family="${FONT}" font-size="9" font-weight="800" fill="${r.color}">${lid}</text>` +
+      `</g>`;
+    trainEls.push({ r, t });
+  }
+  trainsG.innerHTML = h;
+  [...trainsG.children].forEach((el, i) => { trainEls[i].el = el; });
+  drawTrains();
+}
+
+function stepTrain(t, r, dt) {
+  if (t.wait > 0) { t.wait -= dt; return; }
+  const hop = r.hops[t.hop];
+  t.s += t.dir * TRAIN_SPEED * dt;
+  if (t.dir > 0 && t.s >= hop.len) {
+    t.wait = DWELL;
+    if (t.hop + 1 < r.hops.length) { t.hop++; t.s = 0; }
+    else if (r.loop) { t.hop = 0; t.s = 0; }
+    else { t.s = hop.len; t.dir = -1; }          // 종점 도착 → 반대로
+  } else if (t.dir < 0 && t.s <= 0) {
+    t.wait = DWELL;
+    if (t.hop > 0) { t.hop--; t.s = r.hops[t.hop].len; }
+    else { t.s = 0; t.dir = 1; }                  // 시점 도착 → 반대로
+  }
+}
+
+function drawTrains() {
+  // 축소해도 열차가 작아지지 않게 최소 크기 유지
+  const sc = Math.max(1, 0.9 / view.k).toFixed(3);
+  for (const { r, t, el } of trainEls) {
+    const p = pointOnHop(r.hops[t.hop], t.s);
+    const a = (p.ang + (t.dir < 0 ? 180 : 0)).toFixed(1);
+    el.setAttribute('transform', `translate(${p.x.toFixed(1)},${p.y.toFixed(1)}) rotate(${a}) scale(${sc})`);
+    el.lastChild.setAttribute('transform', `rotate(${-a} 4 -2)`);   // 노선 번호는 항상 똑바로
+  }
+}
+
+let lastFrame = performance.now();
+function trainLoop(now) {
+  const dt = Math.min(0.1, (now - lastFrame) / 1000); lastFrame = now;
+  for (const { r, t } of trainEls) stepTrain(t, r, dt);
+  drawTrains();
+  requestAnimationFrame(trainLoop);
+}
+
+// ================= 그리기 =================
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+function buildMarkup(exportMode) {
+  const st = state.stations;
+  let edges = '', hits = '';
+  for (const g of computeBundles()) {
+    const pts = route(st[g.a], st[g.b], state.flips[g.key]);
+    const n = g.lines.sort((x, y) => x - y).length;
+    g.lines.forEach((lid, i) => {
+      const off = (i - (n - 1) / 2) * LINE_GAP;
+      edges += `<path d="${pathD(offsetPoly(pts, off))}" fill="none" stroke="${LINE_BY_ID[lid].color}" stroke-width="${LINE_W}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    });
+    if (!exportMode) hits += `<path class="hit" data-edge="${esc(g.key)}" d="${pathD(pts)}" fill="none" stroke="transparent" stroke-width="${Math.max(16, n * LINE_GAP + 10)}"/>`;
+  }
+
+  let stations = '';
+  for (const [name, s] of Object.entries(st)) {
+    const lines = STATION_LINES[name] || [];
+    const transfer = lines.length > 1;
+    const r = lines.length >= 3 ? 11 : transfer ? 8.5 : 6;
+    const stroke = transfer ? '#222' : LINE_BY_ID[lines[0]].color;
+    const [dx, dy] = DIRS[s.label ?? 0];
+    const tx = dx * (r + 6), ty = dy * (r + 10);
+    const anchor = dx > 0.1 ? 'start' : dx < -0.1 ? 'end' : 'middle';
+    const sel = !exportMode && name === selected;
+    stations += `<g class="st" data-st="${esc(name)}" transform="translate(${s.x},${s.y})">` +
+      (exportMode ? '' : `<circle r="${r + 12}" fill="transparent"/>`) +   // 손가락으로 잡기 쉽게
+      (sel ? `<circle r="${r + 7}" fill="#ffd54a" opacity=".55"/>` : '') +
+      `<circle r="${r}" fill="#fff" stroke="${stroke}" stroke-width="${transfer ? 3 : 2.8}"/>` +
+      `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${anchor}" dominant-baseline="central" ` +
+      `font-family="${FONT}" font-size="${transfer ? 13.5 : 12.5}" font-weight="${transfer ? 800 : 600}" fill="#222" ` +
+      `stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">${esc(name)}</text></g>`;
+  }
+  return { edges, hits, stations };
+}
+
+function render() {
+  const m = buildMarkup(false);
+  edgesG.innerHTML = m.edges + m.hits;
+  stationsG.innerHTML = m.stations;
+  rebuildTrains();
+  renderGhost();
+  renderSelPanel();
+}
+
+function applyView() {
+  world.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`);
+}
+
+function neighborsInLine(name, lid) {
+  // 노선 순서상 앞뒤로 가장 가까운 '배치된' 역
+  const res = [], st = state.stations, L = LINE_BY_ID[lid];
+  L.segments.forEach((seg, si) => {
+    const i = seg.indexOf(name); if (i < 0) return;
+    const len = seg.length, loop = L.loop && si === 0;
+    for (const step of [-1, 1]) {
+      for (let k = 1; k < len; k++) {
+        let j = i + step * k;
+        if (loop) j = (j + len) % len; else if (j < 0 || j >= len) break;
+        if (st[seg[j]]) { res.push(seg[j]); break; }
+      }
+    }
+  });
+  return [...new Set(res)];
+}
+
+function renderGhost() {
+  if (!pending || !mouseWorld || drag) { ghostG.innerHTML = ''; return; }
+  const x = snapV(mouseWorld.x), y = snapV(mouseWorld.y);
+  let h = '';
+  for (const lid of STATION_LINES[pending]) {
+    for (const nb of neighborsInLine(pending, lid)) {
+      const s = state.stations[nb];
+      h += `<line x1="${x}" y1="${y}" x2="${s.x}" y2="${s.y}" stroke="${LINE_BY_ID[lid].color}" stroke-width="3" stroke-dasharray="6 6" opacity=".6"/>`;
+    }
+  }
+  h += `<circle cx="${x}" cy="${y}" r="8" fill="#fff" stroke="${LINE_BY_ID[currentLine].color}" stroke-width="3" opacity=".8"/>`;
+  const cost = price(), ok = state.money >= cost;
+  h += `<text x="${x + 14}" y="${y}" dominant-baseline="central" font-family="${FONT}" font-size="13" font-weight="700" fill="#555" stroke="#fff" stroke-width="4" paint-order="stroke">${esc(pending)}` +
+       `<tspan fill="${ok ? '#1a9d4b' : '#d32f2f'}"> ${cost ? fmt(cost) : '무료'}</tspan></text>`;
+  ghostG.innerHTML = h;
+}
+
+// ================= 사이드바 =================
+function renderSide() {
+  $('tabs').innerHTML = LINES.map(L => {
+    const locked = L.id > state.unlocked;
+    const tip = locked ? `${LINE_BY_ID[L.id - 1].name}을 모두 완성하면 열려요` : L.name;
+    return `<button class="tab ${L.id === currentLine ? 'on' : ''} ${locked ? 'locked' : ''}" style="--c:${L.color}" data-line="${L.id}" title="${tip}">${locked ? '🔒 ' : ''}${L.name}</button>`;
+  }).join('');
+
+  const L = LINE_BY_ID[currentLine];
+  const placed = L.order.filter(n => state.stations[n]).length;
+  $('lineInfo').innerHTML = `<span class="name" style="color:${L.color}">${L.name}</span> · ${placed} / ${L.order.length}역 배치됨
+    <div class="bar"><div style="width:${placed / L.order.length * 100}%;background:${L.color}"></div></div>`;
+
+  const q = $('search').value.trim();
+  let html = '', num = 0;
+  const seen = new Set();
+  L.segments.forEach((seg, si) => {
+    const items = seg.filter(n => !seen.has(n));
+    items.forEach(n => seen.add(n));
+    const shown = items.filter(n => !q || n.includes(q));
+    if (SEG_LABELS[L.id] && shown.length && !q) html += `<li class="sep">${SEG_LABELS[L.id][si]}</li>`;
+    for (const n of items) {
+      num++;
+      if (q && !n.includes(q)) continue;
+      const others = STATION_LINES[n].filter(id => id !== L.id)
+        .map(id => `<span class="dot" style="background:${LINE_BY_ID[id].color}">${id}</span>`).join('');
+      const isPlaced = !!state.stations[n];
+      html += `<li data-st="${esc(n)}" class="${isPlaced ? 'placed' : ''} ${n === pending ? 'pending' : ''}">
+        <span class="num" style="background:${L.color}">${num}</span>
+        <span class="nm">${esc(n)}</span>${others}<span class="chk">${isPlaced ? '✓' : ''}</span></li>`;
+    }
+  });
+  $('stationList').innerHTML = html || `<li class="sep">검색 결과가 없어요</li>`;
+  const p = $('stationList').querySelector('li.pending');
+  if (p) p.scrollIntoView({ block: 'nearest' });
+}
+
+const isTouch = matchMedia('(pointer: coarse)').matches;
+const isMobile = () => matchMedia('(max-width: 760px)').matches;
+
+function renderHint() {
+  svg.classList.toggle('placing', !!pending);
+  const h = $('hint');
+  h.classList.toggle('tap', isTouch && !!pending);
+  if (isTouch) {
+    h.innerHTML = pending
+      ? `지도를 탭해서 <b>${esc(pending)}</b> 역을 놓으세요 · <u>여기를 탭하면 취소</u>`
+      : `📋 역 목록에서 역 고르기 · 역 끌기=이동 · 역 두 번 탭=이름 위치<br>선 탭=꺾는 방향 · 두 손가락=확대/축소`;
+  } else {
+    h.innerHTML = pending
+      ? `지도를 클릭해서 <b>${esc(pending)}</b> 역을 놓으세요 · Esc 취소`
+      : `왼쪽 목록에서 개장할 역을 고르세요 · 역 드래그=이동 · 역 더블클릭=이름 위치 · 선 클릭=꺾는 방향 · 휠=확대`;
+  }
+}
+
+function openSide(on) {
+  $('side').classList.toggle('open', on);
+  $('backdrop').classList.toggle('show', on);
+  if (on) { renderSide(); }
+}
+
+function renderHud() {
+  const cost = price();
+  $('hud').innerHTML = `<span class="money">💰 ${fmt(state.money)}</span>
+    <span class="cost ${state.money >= cost ? '' : 'no'}">${isMobile() ? '개장비' : '다음 역 개장비'} ${cost ? fmt(cost) : '무료'}</span>
+    <span class="inc">+${fmt(incomePerSec())}/초</span>`;
+}
+
+function fx(x, y, text, color) {
+  const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  t.setAttribute('x', x); t.setAttribute('y', y - 18); t.setAttribute('text-anchor', 'middle');
+  t.setAttribute('class', 'fx'); t.setAttribute('fill', color); t.textContent = text;
+  $('fxG').appendChild(t); setTimeout(() => t.remove(), 1300);
+}
+
+function checkUnlock() {
+  while (state.unlocked < LINES.length && LINE_BY_ID[state.unlocked].order.every(n => state.stations[n])) {
+    const done = LINE_BY_ID[state.unlocked];
+    state.unlocked++;
+    const next = LINE_BY_ID[state.unlocked];
+    toast(`🎉 ${done.name} 완성! 이제 ${next.name}을 만들 수 있어요`, true);
+    currentLine = next.id;
+    pending = $('autoNext').checked ? nextUnplaced(null) : null;
+  }
+  if (state.unlocked === LINES.length && LINE_BY_ID[LINES.length].order.every(n => state.stations[n]))
+    toast('🏆 1~5호선을 모두 완성했어요!', true);
+}
+
+function renderSelPanel() {
+  const p = $('selPanel');
+  if (!selected || !state.stations[selected]) { p.classList.remove('show'); return; }
+  const s = state.stations[selected], cur = s.label ?? 0;
+  // 3x3 격자에 방향 배치 (가운데는 빈칸)
+  const grid = [5, 6, 7, 4, -1, 0, 3, 2, 1];
+  const arrows = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'];
+  p.innerHTML = `<div class="nm">${esc(selected)}</div>
+    <div class="badges">${STATION_LINES[selected].map(id =>
+      `<span class="badge" style="background:${LINE_BY_ID[id].color}">${LINE_BY_ID[id].name}</span>`).join('')}</div>
+    역 이름 위치
+    <div class="dirs">${grid.map(d => d < 0 ? '<button class="mid"></button>'
+      : `<button data-dir="${d}" class="${d === cur ? 'on' : ''}">${arrows[d]}</button>`).join('')}</div>`;
+  p.classList.add('show');
+}
+
+function renderAll() { render(); renderSide(); renderHint(); renderHud(); }
+
+// ================= 동작 =================
+let toastTimer;
+function toast(msg, good) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show'); t.classList.toggle('good', !!good);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), good ? 3000 : 1800);
+}
+
+function occupied(x, y, except) {
+  return Object.entries(state.stations).some(([n, s]) => n !== except && Math.abs(s.x - x) < 1 && Math.abs(s.y - y) < 1);
+}
+
+function nextUnplaced(after) {
+  const order = LINE_BY_ID[currentLine].order;
+  const start = after ? order.indexOf(after) : -1;
+  for (let k = 1; k <= order.length; k++) {
+    const n = order[(start + k + order.length) % order.length];
+    if (!state.stations[n]) return n;
+  }
+  return null;
+}
+
+function placeStation(name, x, y) {
+  if (occupied(x, y)) return toast('이미 다른 역이 있는 자리예요');
+  const cost = price();
+  if (state.money < cost) return toast(`돈이 부족해요! ${fmt(cost - state.money)} 더 필요해요`);
+
+  state.money -= cost; state.opened++;
+  state.stations[name] = { x, y, label: 0 };
+  fx(x, y, cost ? `-${fmt(cost)}` : '무료 개장!', cost ? '#d32f2f' : '#1a9d4b');
+  selected = null;
+  pending = $('autoNext').checked ? nextUnplaced(name) : null;
+  checkUnlock();
+  save(); renderAll();
+}
+
+function setLabel(name, dir) {
+
+  state.stations[name].label = dir;
+  save(); render();
+}
+
+function centerOn(name) {
+  const s = state.stations[name], r = svg.getBoundingClientRect();
+  view.x = r.width / 2 - s.x * view.k; view.y = r.height / 2 - s.y * view.k; applyView();
+}
+
+function fitView() {
+  const pts = Object.values(state.stations), r = svg.getBoundingClientRect();
+  if (!pts.length) { view = { x: r.width / 2, y: r.height / 2, k: 1 }; return applyView(); }
+  const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+  const minX = Math.min(...xs) - 80, maxX = Math.max(...xs) + 120, minY = Math.min(...ys) - 80, maxY = Math.max(...ys) + 80;
+  const top = isMobile() ? 100 : 60, bottom = isMobile() ? 70 : 60, h = r.height - top - bottom;
+  const k = Math.min(2, (r.width - 40) / (maxX - minX), h / (maxY - minY));
+  view = { k, x: r.width / 2 - (minX + maxX) / 2 * k, y: top + h / 2 - (minY + maxY) / 2 * k };
+  applyView();
+}
+
+function toWorld(e) {
+  const r = svg.getBoundingClientRect();
+  return { x: (e.clientX - r.left - view.x) / view.k, y: (e.clientY - r.top - view.y) / view.k };
+}
+
+// ---------- 지도 포인터 ----------
+let drag = null, lastClick = { name: null, t: 0 };
+const ptrs = new Map();   // 화면에 닿은 손가락들 (두 손가락 확대용)
+const clampK = k => Math.min(4, Math.max(0.15, k));
+
+function startPinch() {
+  if (drag?.type === 'st' && drag.moved) save();
+  const [a, b] = [...ptrs.values()], r = svg.getBoundingClientRect();
+  drag = { type: 'pinch', moved: true, d0: Math.hypot(b.x - a.x, b.y - a.y) || 1,
+           cx0: (a.x + b.x) / 2 - r.left, cy0: (a.y + b.y) / 2 - r.top, v0: { ...view } };
+  ghostG.innerHTML = ''; svg.classList.remove('panning');
+}
+
+svg.addEventListener('pointerdown', e => {
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  svg.setPointerCapture(e.pointerId);
+  if (ptrs.size === 2) return startPinch();
+  if (ptrs.size > 2) return;
+  const stEl = e.target.closest('[data-st]'), edEl = e.target.closest('[data-edge]');
+  drag = { type: stEl ? 'st' : edEl ? 'edge' : 'bg', name: stEl?.dataset.st, key: edEl?.dataset.edge,
+           sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false };
+  if (drag.type === 'st') {
+    const w = toWorld(e), s = state.stations[drag.name];
+    drag.dx = s.x - w.x; drag.dy = s.y - w.y;
+  }
+});
+
+svg.addEventListener('pointermove', e => {
+  if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (drag?.type === 'pinch') {
+    if (ptrs.size < 2) return;
+    const [a, b] = [...ptrs.values()], r = svg.getBoundingClientRect(), v0 = drag.v0;
+    const cx = (a.x + b.x) / 2 - r.left, cy = (a.y + b.y) / 2 - r.top;
+    const k = clampK(v0.k * Math.hypot(b.x - a.x, b.y - a.y) / drag.d0);
+    view = { k, x: cx - (drag.cx0 - v0.x) / v0.k * k, y: cy - (drag.cy0 - v0.y) / v0.k * k };
+    return applyView();
+  }
+  if (e.pointerType === 'touch' && !drag) return;   // 손가락이 떨어진 뒤엔 미리보기 없음
+  mouseWorld = toWorld(e);
+  if (!drag) return renderGhost();
+  if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > (e.pointerType === 'touch' ? 10 : 4)) {
+    drag.moved = true; ghostG.innerHTML = '';
+    if (drag.type !== 'st') svg.classList.add('panning');
+  }
+  if (!drag.moved) return;
+  if (drag.type === 'st') {
+    const x = snapV(mouseWorld.x + drag.dx), y = snapV(mouseWorld.y + drag.dy), s = state.stations[drag.name];
+    if ((s.x !== x || s.y !== y) && !occupied(x, y, drag.name)) { s.x = x; s.y = y; selected = drag.name; render(); }
+  } else {
+    view.x = drag.vx + e.clientX - drag.sx; view.y = drag.vy + e.clientY - drag.sy; applyView();
+  }
+});
+
+svg.addEventListener('pointerup', e => {
+  ptrs.delete(e.pointerId);
+  if (drag?.type === 'pinch') { if (!ptrs.size) drag = null; return; }
+  const d = drag; drag = null; svg.classList.remove('panning');
+  if (!d) return;
+  if (d.moved) {
+    if (d.type === 'st') { save(); }
+    return renderGhost();
+  }
+  if (d.type === 'st') {
+    const now = Date.now();
+    if (lastClick.name === d.name && now - lastClick.t < 400) {
+      setLabel(d.name, ((state.stations[d.name].label ?? 0) + 1) % 8);
+      lastClick = { name: null, t: 0 };
+    } else {
+      lastClick = { name: d.name, t: now };
+      selected = d.name; render();
+    }
+  } else if (d.type === 'edge' && state.routing === 'oct') {
+
+    state.flips[d.key] = !state.flips[d.key];
+    save(); render();
+  } else if (pending) {
+    const w = toWorld(e);
+    placeStation(pending, snapV(w.x), snapV(w.y));
+  } else if (selected) {
+    selected = null; render();
+  }
+});
+
+svg.addEventListener('pointercancel', e => {
+  ptrs.delete(e.pointerId);
+  if (drag?.type === 'st' && drag.moved) save();
+  if (!ptrs.size) { drag = null; svg.classList.remove('panning'); }
+});
+svg.addEventListener('pointerleave', e => { if (e.pointerType === 'touch') return; mouseWorld = null; if (!drag) ghostG.innerHTML = ''; });
+svg.addEventListener('contextmenu', e => e.preventDefault());
+
+svg.addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = svg.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  const k = clampK(view.k * Math.exp(-e.deltaY * 0.0015));
+  view.x = mx - (mx - view.x) * k / view.k; view.y = my - (my - view.y) * k / view.k; view.k = k;
+  applyView();
+}, { passive: false });
+
+// ---------- 사이드바 ----------
+$('tabs').addEventListener('click', e => {
+  const b = e.target.closest('[data-line]'); if (!b) return;
+  const id = +b.dataset.line;
+  if (id > state.unlocked) return toast(`🔒 ${LINE_BY_ID[state.unlocked].name}의 모든 역을 개장하면 다음 노선이 열려요`);
+  currentLine = id;
+  pending = $('autoNext').checked ? nextUnplaced(null) : null;
+  $('search').value = '';
+  renderSide(); renderHint(); renderGhost();
+});
+
+$('stationList').addEventListener('click', e => {
+  const li = e.target.closest('li[data-st]'); if (!li) return;
+  const n = li.dataset.st;
+  if (state.stations[n]) { pending = null; selected = n; centerOn(n); render(); }
+  else { pending = pending === n ? null : n; selected = null; render(); }
+  renderSide(); renderHint();
+  if (isMobile()) openSide(false);   // 고르면 바로 지도로
+});
+
+$('listBtn').onclick = () => openSide(true);
+$('closeSide').onclick = () => openSide(false);
+$('backdrop').onclick = () => openSide(false);
+$('hint').addEventListener('click', () => { if (pending) { pending = null; renderAll(); } });
+
+$('search').addEventListener('input', renderSide);
+$('title').addEventListener('input', e => { state.title = e.target.value; save(); });
+
+$('selPanel').addEventListener('click', e => {
+  const b = e.target.closest('[data-dir]');
+  if (b) return setLabel(selected, +b.dataset.dir);
+});
+
+// ---------- 키보드 ----------
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === 'Escape') { pending = null; selected = null; renderAll(); }
+});
+
+function syncInputs() { $('title').value = state.title || ''; }
+
+// ================= 눈 내리기 =================
+$('snow').innerHTML = Array.from({ length: isMobile() ? 35 : 60 }, () => {
+  const size = 2 + Math.random() * 5, dur = 7 + Math.random() * 10;
+  return `<i style="left:${(Math.random() * 100).toFixed(1)}%;width:${size.toFixed(1)}px;height:${size.toFixed(1)}px;` +
+    `opacity:${(0.5 + Math.random() * 0.5).toFixed(2)};--drift:${(Math.random() * 80 - 40).toFixed(0)}px;` +
+    `animation-duration:${dur.toFixed(1)}s;animation-delay:-${(Math.random() * dur).toFixed(1)}s"></i>`;
+}).join('');
+
+// ================= 시작 =================
+load();
+syncInputs();
+currentLine = state.unlocked;
+pending = nextUnplaced(null);
+renderAll();
+fitView();
+window.addEventListener('resize', applyView);
+
+// 1초마다 운임 수입
+let tickCount = 0;
+setInterval(() => {
+  const inc = incomePerSec();
+  state.money += inc; state.earned += inc;
+  renderHud();
+  if (pending && mouseWorld && !drag) renderGhost();
+  if (++tickCount % 5 === 0) save();
+}, 1000);
+window.addEventListener('beforeunload', save);
+requestAnimationFrame(trainLoop);
+
+// ================= 배경음악 (유튜브) =================
+const MUSIC_ID = 'tEm9EyEPMYM', MUSIC_KEY = 'my-subway-music';
+let yt = null, ytReady = false, musicOn = localStorage.getItem(MUSIC_KEY) !== 'off';
+
+// 사용자가 화면을 한 번이라도 눌렀는지 (브라우저는 그 전엔 소리 재생을 막음)
+let activated = false, heard = false;
+const userActive = () => activated || !!navigator.userActivation?.hasBeenActive;
+
+function syncMusic(e) {
+  if (e && e.isTrusted) activated = true;   // 플레이어 준비 전에 누른 것도 기억해 둠
+  if (!ytReady) return;
+  const s = yt.getPlayerState();
+  if (musicOn && userActive()) {
+    // 소리 막힌 채로 재생되고 있었을 수 있으니 항상 음소거 해제
+    if (yt.isMuted()) yt.unMute();
+    yt.setVolume(50);
+    // 처음 들리기 시작할 때는 노래 맨 처음부터
+    if (!heard) { heard = true; if (yt.getCurrentTime() > 0.5) yt.seekTo(0, true); }
+    if (s !== YT.PlayerState.PLAYING && s !== YT.PlayerState.BUFFERING) yt.playVideo();
+  }
+  if (!musicOn && s === YT.PlayerState.PLAYING) yt.pauseVideo();
+}
+
+window.onYouTubeIframeAPIReady = () => {
+  yt = new YT.Player('yt', {
+    videoId: MUSIC_ID,
+    playerVars: { playsinline: 1, controls: 0, rel: 0, disablekb: 1, autoplay: 0 },
+    events: {
+      // 준비되면: 이미 화면을 눌렀다면 바로 재생, 아니면 첫 클릭을 기다림 (소리 없이 먼저 흘러가지 않게)
+      onReady: () => { ytReady = true; syncMusic(); },
+      // 노래가 끝나면 처음부터 다시
+      onStateChange: e => { if (e.data === YT.PlayerState.ENDED && musicOn) { yt.seekTo(0, true); yt.playVideo(); } },
+      onError: e => toast(location.protocol === 'file:'
+        ? '파일로 직접 열면 유튜브 음악이 안 나와요. 「게임 실행.bat」으로 열어 주세요'
+        : `음악을 불러올 수 없어요 (유튜브 오류 ${e.data})`),
+    },
+  });
+};
+const ytScript = document.createElement('script');
+ytScript.src = 'https://www.youtube.com/iframe_api';
+document.head.appendChild(ytScript);
+
+// 브라우저는 사용자가 한 번 화면을 누르기 전엔 소리 자동재생을 막으므로, 첫 터치/클릭/키 입력 때 재생 시작
+['pointerup', 'touchend', 'keydown'].forEach(ev => document.addEventListener(ev, syncMusic, true));
+
+// 음악 켜기/끄기 버튼 (선택은 브라우저에 기억됨)
+function renderMusicBtn() { $('musicBtn').textContent = musicOn ? '🎵 음악 켜짐' : '🔇 음악 꺼짐'; }
+$('musicBtn').onclick = () => {
+  musicOn = !musicOn;
+  try { localStorage.setItem(MUSIC_KEY, musicOn ? 'on' : 'off'); } catch (e) {}
+  renderMusicBtn(); syncMusic();
+};
+renderMusicBtn();
+</script>
+</body>
+</html>
