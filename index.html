@@ -346,9 +346,17 @@ function offlineSeconds(from, to) {
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(STORE_KEY));
-    if (s && s.stations) state = Object.assign(newGame(), s);
+    if (s && s.stations) {
+      state = Object.assign(newGame(), s);
+      // 기존 플레이어 전원: 돈을 1억으로 (한 사람당 딱 한 번)
+      if (!state.money1e8) {
+        state.money = 100000000; state.money1e8 = true;
+        setTimeout(() => toast('🎁 선물! 보유 자금이 1억 원이 되었어요', true), 1500);
+      }
+    }
   } catch (e) {}
   grantOffline(state.lastTime || Date.now(), Date.now());
+  save();   // 1억 지급 표시와 오프라인 수익을 바로 저장 (중복 지급 방지)
 }
 // 자리 비운 동안의 수입: 실제 시각 06:00~11:00에 해당하는 시간만
 function grantOffline(from, to) {
