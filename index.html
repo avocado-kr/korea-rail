@@ -308,6 +308,7 @@ const BASE_COST = 100000;       // 두 번째 역 개장비 (첫 역은 무료)
 const COST_STEP = 50000;        // 역 하나 열 때마다 오르는 금액
 const INCOME_PER_STATION = 2000; // 역 하나당 초당 수입 (환승역은 2배)
 const OFFLINE_START_H = 6, OFFLINE_END_H = 11;   // 오프라인 수익은 실제 시각 06:00~11:00 사이에만
+const OFFLINE_MAX = 500000000;  // 한 번에 받는 오프라인 수익 상한 (5억 원)
 const price = (opened = state.opened) => opened <= 0 ? 0 : BASE_COST + COST_STEP * (opened - 1);
 const fmt = n => Math.floor(n).toLocaleString('ko-KR') + '원';
 function incomePerSec() {
@@ -362,10 +363,12 @@ function load() {
 }
 // 자리 비운 동안의 수입: 실제 시각 06:00~11:00에 해당하는 시간만
 function grantOffline(from, to) {
-  const gain = Math.floor(offlineSeconds(from, to) * incomePerSec());
+  const raw = Math.floor(offlineSeconds(from, to) * incomePerSec());
+  const gain = Math.min(raw, OFFLINE_MAX);
   if (gain > 0) {
     state.money += gain; state.earned += gain;
-    setTimeout(() => toast(`자리를 비운 동안 ${fmt(gain)}을 벌었어요!`, true), 300);
+    const msg = raw > OFFLINE_MAX ? `자리를 비운 동안 최대치인 ${fmt(gain)}을 벌었어요!` : `자리를 비운 동안 ${fmt(gain)}을 벌었어요!`;
+    setTimeout(() => toast(msg, true), 300);
   }
 }
 
