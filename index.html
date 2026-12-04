@@ -354,8 +354,15 @@ function load() {
         if (state.money >= 100000000) state.money = 100000000;
         state.moneyCap1e8 = true;
       }
+      // 1회 조정 (2026-12-04): 기존 플레이어 전원의 보유 자금을 정확히 1억 원으로
+      if (!state.moneySet1e8_1204) {
+        state.money = 100000000; state.moneySet1e8_1204 = true;
+        state.lastTime = Date.now();   // 이번엔 오프라인 수익을 더하지 않아 정확히 1억이 되도록
+        setTimeout(() => toast('보유 자금이 1억 원으로 조정되었어요', true), 1500);
+      }
     } else {
       state.moneyCap1e8 = true;   // 새 플레이어는 조정 대상 아님
+      state.moneySet1e8_1204 = true;
     }
   } catch (e) {}
   grantOffline(state.lastTime || Date.now(), Date.now());
